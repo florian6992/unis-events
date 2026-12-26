@@ -343,7 +343,7 @@ function titre(t){return'<li><span>'+h(t[0])+(t[1]?'<small>'+h(t[1])+'</small>':
 function montrer(e,nouveau){
  ESP=e;VERS=e.versions||{};SALE={};
  var M=e.musique||{},L=M.moments&&M.moments.length?M.moments:[['Cérémonie',''],['Entrée des mariés',''],['Dessert',''],['Ouverture du bal','']],j=jours(e.date),x='';
- if(MOI)x+='<div class="chez"><div class="w"><p>Vous êtes dans le dossier de <strong>'+h(e.titre)+'</strong>. Code du client : <span class="clef" id="clef">'+h(e.code)+'</span></p><div class="ligne"><button class="btn fin" type="button" id="b-code">Changer le code</button><button class="btn fin" type="button" id="b-wa">Prévenir par WhatsApp</button><button class="btn fin" type="button" id="b-fermer">Fermer l’espace</button><button class="btn fin" type="button" id="b-effacer">Effacer définitivement</button></div></div></div>';
+ if(MOI)x+='<div class="chez"><div class="w"><p>Vous êtes dans le dossier de <strong>'+h(e.titre)+'</strong>. Code du client : <span class="clef" id="clef">'+h(e.code)+'</span></p><div class="ligne"><button class="btn fin" type="button" id="b-code">Changer le code</button><button class="btn fin" type="button" id="b-wa">Prévenir par WhatsApp</button><button class="btn fin" type="button" id="b-import">Importer un fichier</button><input type="file" id="f-import" accept=".json,application/json" hidden><button class="btn fin" type="button" id="b-fermer">Fermer l’espace</button><button class="btn fin" type="button" id="b-effacer">Effacer définitivement</button></div></div></div>';
  x+='<section class="tete"><div class="w"><h1>'+h(e.titre)+'</h1><p>'+h(e.quand)+(e.lieu?' · '+h(e.lieu):'')+'</p>'+(j?'<span class="compte">'+j+'</span>':'')+'</div></section>';
  if(nouveau&&e.modif)x+='<div class="neuf"><div class="w"><p><strong>'+(MOI?'Votre client a':'Florian a')+' modifié '+e.modif.quoi.map(function(q){return{fiche:'la fiche',musique:'la musique',notes:'les notes'}[q]}).join(' et ').replace(/ et (?=.* et )/,', ')+' le '+leJour(e.modif.quand)+'.</strong>'+(e.modif.quoi.indexOf('fiche')>=0?' Sur la fiche, les lignes changées sont surlignées.':'')+'</p><a href="#r-'+({fiche:'fiche',musique:'musique',notes:'depot'}[e.modif.quoi[0]])+'">Voir</a></div></div>';
  x+='<nav class="rub" aria-label="Rubriques"><div class="w"><a href="#r-fiche">Fiche contact</a><a href="#r-musique">Musique</a><a href="#r-depot">Notes</a></div></nav>';
@@ -442,11 +442,35 @@ document.addEventListener('click',function(v){
  else if(b.id==='b-code'){if(confirm('Changer le code de '+ESP.titre+' ? L’ancien code ne marchera plus.'))appel('/api/code',{id:ESP.id}).then(function(j){if(j.ok){ESP.code=j.code;$('clef').textContent=j.code;mot('Nouveau code créé. Pensez à le donner à votre client.')}else mot(pourquoi(j))})}
  else if(b.id==='b-fermer'){if(confirm('Fermer l’espace de '+ESP.titre+' ? Son code ne marchera plus. Les données sont gardées 30 jours, puis effacées.'))appel('/api/fermer',{id:ESP.id}).then(function(j){if(j.ok){SALE={};sortir()}else mot(pourquoi(j))})}
  else if(b.id==='b-effacer'){if(confirm('Effacer définitivement le dossier de '+ESP.titre+' ? Tout ce qui est en ligne pour ce client sera supprimé.')&&confirm('Dernière confirmation : cet effacement ne peut pas être annulé. Continuer ?'))appel('/api/effacer',{id:ESP.id}).then(function(j){if(j.ok){SALE={};sortir()}else mot(pourquoi(j))})}
+ else if(b.id==='b-import'){if(MOI&&ESP)$('f-import').click()}
  else if(b.id==='b-wa')window.open('https://wa.me/?text='+encodeURIComponent('Bonjour, j’ai mis à jour votre fiche dans votre espace UNIS. Vous pouvez la relire avec votre code : '+location.origin+location.pathname),'_blank','noopener');
 });
 document.addEventListener('submit',function(v){
  if(v.target.id==='ajout'){v.preventDefault();$('titres').insertAdjacentHTML('beforeend',titre([$('t-titre').value.trim(),$('t-artiste').value.trim()]));v.target.reset();$('t-titre').focus();sale('musique')}
  else if(v.target.id==='creer'){v.preventDefault();creer()}
+});
+/* Florian seulement : remplir un dossier depuis un fichier préparé sur son ordinateur. Rien n'est gardé dans la page. */
+document.addEventListener('change',function(v){
+ var c=v.target;if(c.id!=='f-import'||!MOI||!ESP||!c.files[0])return;
+ var E=ESP,L=new FileReader();
+ L.onload=function(){
+  var d;try{d=JSON.parse(L.result)}catch(x){d=null}
+  c.value='';
+  if(!d||typeof d!=='object'||Array.isArray(d)){mot('Ce fichier n’est pas un dossier préparé.');return}
+  var parts=['fiche','musique','notes'].filter(function(p){return d[p]&&typeof d[p]==='object'&&!Array.isArray(d[p])});
+  if(!parts.length){mot('Ce fichier ne contient rien à importer.');return}
+  if(!confirm('Importer ce fichier dans le dossier de '+E.titre+' ? Ce qui est déjà rempli ('+parts.join(', ')+') sera remplacé.'))return;
+  ENVOI=true;var suite=Promise.resolve(true);
+  parts.forEach(function(p){suite=suite.then(function(ok){
+   if(!ok)return false;
+   return appel('/api/sauver',{id:E.id,partie:p,donnees:d[p],version:VERS[p]||0}).then(function(j){if(j.ok)return true;mot(j.erreur==='conflit'?'Ce dossier vient d’être modifié ailleurs. Rouvrez-le, puis recommencez.':pourquoi(j));return false});
+  })});
+  suite.then(function(ok){
+   ENVOI=false;if(!ok)return;SALE={};
+   appel('/api/ouvrir',{id:E.id}).then(function(k){if(k.espace){montrer(k.espace,false);mot('Fichier importé. Relisez, puis donnez le code à votre client.')}else mot(pourquoi(k))});
+  });
+ };
+ L.readAsText(c.files[0]);
 });
 document.addEventListener('input',function(v){
  var t=v.target;
